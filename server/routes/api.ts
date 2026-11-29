@@ -4,9 +4,10 @@ import { Router } from 'express';
 import multer from 'multer';
 import sharp from 'sharp';
 import { z } from 'zod';
-import { BreedingControlsSchema, GenomeSchema, TraitLocksSchema } from '../../src/domain/schema.js';
+import { BreedingControlsSchema, GenomeSchema, TraitLocksSchema, ProjectSnapshotSchema } from '../../src/domain/schema.js';
 import { analyzeReference, configuredProviders, defaultProviderId, isConfiguredModel, refineGenome } from '../ai/providers.js';
 import { ProviderError, type ProviderId } from '../ai/contracts.js';
+import * as persistence from '../persistence.js';
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 4 } });
@@ -129,6 +130,148 @@ router.post('/refinement', async (req, res) => {
     const code = providerError?.code ?? 'UPSTREAM_FAILURE';
     console.warn(JSON.stringify({ event: 'refinement.failed', requestId, code, durationMs: Date.now() - startedAt }));
     return respondError(res, requestId, code, providerError?.message ?? 'AI refinement failed. The selected child was not changed.', providerError?.retryAfterSeconds);
+  }
+});
+
+// Project management endpoints
+router.get('/projects', async (req, res) => {
+  const requestId = getRequestId(req);
+  
+  try {
+    if (!(await persistence.isPersistenceAvailable())) {
+      return respondError(res, requestId, 'NOT_CONFIGURED', 'Server-side storage is not available. Projects are stored locally in your browser (IndexedDB).');
+    }
+    
+    const projects = await persistence.listProjects();
+    return respond(res, requestId, projects);
+  } catch (error) {
+    console.warn(JSON.stringify({
+      event: 'api.projects.list.error',
+      requestId,
+      error: error instanceof Error ? error.message : String(error),
+      message: 'Falling back to IndexedDB storage'
+    }));
+    return respondError(res, requestId, 'NOT_CONFIGURED', 'Database unavailable. Using local browser storage instead.');
+  }
+});
+
+router.get('/projects/:id', async (req, res) => {
+  const requestId = getRequestId(req);
+  const { id } = req.params;
+  
+  try {
+    if (!persistence.isPersistenceAvailable()) {
+      return respondError(res, requestId, 'NOT_CONFIGURED', 'Server-side storage is not available.');
+    }
+    
+    const project = await persistence.getProject(id);
+    if (!project) {
+      return respondError(res, requestId, 'NOT_FOUND', 'Project not found.');
+    }
+    
+    return respond(res, requestId, project);
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: 'api.projects.get.error',
+      requestId,
+      id,
+      error: error instanceof Error ? error.message : String(error)
+    }));
+    return respondError(res, requestId, 'UPSTREAM_FAILURE', 'Failed to retrieve project. Try again.');
+  }
+});
+
+router.post('/projects', async (req, res) => {
+  const requestId = getRequestId(req);
+  
+  try {
+    if (!persistence.isPersistenceAvailable()) {
+      return respondError(res, requestId, 'NOT_CONFIGURED', 'Server-side storage is not available. Projects are stored locally in your browser.');
+    }
+    
+    const parsed = ProjectSnapshotSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return respondError(res, requestId, 'VALIDATION_ERROR', 'Invalid project data.');
+    }
+    
+    await persistence.saveProject(parsed.data);
+    return respond(res, requestId, { id: parsed.data.id, success: true });
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: 'api.projects.create.error',
+      requestId,
+      error: error instanceof Error ? error.message : String(error)
+    }));
+    return respondError(res, requestId, 'UPSTREAM_FAILURE', 'Failed to save project. Try again.');
+  }
+});
+
+router.put('/projects/:id', async (req, res) => {
+  const requestId = getRequestId(req);
+  const { id } = req.params;
+  
+  try {
+    if (!persistence.isPersistenceAvailable()) {
+      return respondError(res, requestId, 'NOT_CONFIGURED', 'Server-side storage is not available.');
+    }
+    
+    const parsed = ProjectSnapshotSchema.safeParse({ ...req.body, id });
+    if (!parsed.success) {
+      return respondError(res, requestId, 'VALIDATION_ERROR', 'Invalid project data.');
+    }
+    
+    await persistence.saveProject(parsed.data);
+    return respond(res, requestId, { id, success: true });
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: 'api.projects.update.error',
+      requestId,
+      id,
+      error: error instanceof Error ? error.message : String(error)
+    }));
+    return respondError(res, requestId, 'UPSTREAM_FAILURE', 'Failed to update project. Try again.');
+  }
+});
+
+router.delete('/projects/:id', async (req, res) => {
+  const requestId = getRequestId(req);
+  const { id } = req.params;
+  
+  try {
+    if (!persistence.isPersistenceAvailable()) {
+      return respondError(res, requestId, 'NOT_CONFIGURED', 'Server-side storage is not available.');
+    }
+    
+    await persistence.removeProject(id);
+    return respond(res, requestId, { id, success: true });
+  } catch (error) {
+    console.error(JSON.stringify({
+      event: 'api.projects.delete.error',
+      requestId,
+      id,
+      error: error instanceof Error ? error.message : String(error)
+    }));
+    return respondError(res, requestId, 'UPSTREAM_FAILURE', 'Failed to delete project. Try again.');
+  }
+});
+
+// Database health check
+router.get('/database/health', async (req, res) => {
+  const requestId = getRequestId(req);
+  
+  try {
+    const isAvailable = await persistence.isPersistenceAvailable();
+    return respond(res, requestId, { 
+      available: isAvailable,
+      mode: isAvailable ? 'postgresql' : 'indexeddb',
+      message: isAvailable ? 'Database connection is active' : 'Using local IndexedDB storage'
+    });
+  } catch (error) {
+    return respond(res, requestId, { 
+      available: false,
+      mode: 'indexeddb',
+      message: 'Database check failed - using local IndexedDB storage'
+    });
   }
 });
 

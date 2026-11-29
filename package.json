@@ -9,7 +9,8 @@
     "start": "node dist/server/index.js",
     "typecheck": "tsc -p tsconfig.client.json && tsc -p tsconfig.server.json --noEmit",
     "test": "vitest run src/domain/schema.test.ts server/ai/providers.test.ts",
-    "export-check": "vitest run src/export/export-check.test.ts"
+    "export-check": "vitest run src/export/export-check.test.ts",
+    "migrate": "tsx server/migrate.ts"
   },
   "dependencies": {
     "dotenv": "18.0.10",
@@ -18,6 +19,8 @@
     "jszip": "3.10.2",
     "lucide-react": "1.84.0",
     "multer": "2.5.0",
+    "pg": "^8.13.1",
+    "postgres": "^3.4.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-router-dom": "7.18.7",

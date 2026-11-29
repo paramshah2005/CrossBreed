@@ -15,7 +15,7 @@ import {
 } from '../domain/schema.js';
 import { createSampleProject, defaultControls, sampleContent, sampleGenomeA, sampleGenomeB } from '../domain/samples.js';
 import { createWebsiteArchive } from '../export/website.js';
-import { listProjects, removeProject, saveProject } from '../persistence/db.js';
+import { listProjects, removeProject, saveProject, getStorageMode } from '../persistence/index.js';
 import { renderPageDocument } from '../rendering/PageRenderer.js';
 import './styles.css';
 

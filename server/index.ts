@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import express from 'express';
 import api from './routes/api.js';
+import { initDatabase } from './db.js';
 
 const app = express();
 const serverDir = path.dirname(fileURLToPath(import.meta.url));
@@ -21,6 +22,28 @@ app.use((error: unknown, _req: express.Request, res: express.Response, _next: ex
   console.error(JSON.stringify({ event: 'server.request-failed', requestId, category: error instanceof Error ? error.name : 'unknown' }));
   res.status(500).json({ ok: false, requestId, error: { code: 'UPSTREAM_FAILURE', message: 'The request could not be completed. Try again.' } });
 });
+
+// Initialize database connection asynchronously (non-blocking)
+setTimeout(() => {
+  try {
+    const pool = initDatabase();
+    if (pool) {
+      console.info(JSON.stringify({ 
+        event: 'database.init.async', 
+        status: 'started', 
+        message: 'Database connection attempt started in background' 
+      }));
+    }
+  } catch (error) {
+    // Don't crash the server on database connection failure
+    console.warn(JSON.stringify({ 
+      event: 'database.init.async.error', 
+      status: 'warning', 
+      message: 'Background database initialization failed',
+      error: error instanceof Error ? error.message : String(error)
+    }));
+  }
+}, 1000); // Delay by 1 second to let server start first
 
 const port = Math.max(1, Math.min(65535, Number(process.env.PORT ?? 8787) || 8787));
 const host = process.env.HOST?.trim() || '0.0.0.0';
