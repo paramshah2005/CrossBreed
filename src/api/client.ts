@@ -51,3 +51,11 @@ export async function refineScreenshot(input: { providerId: ProviderOption['id']
     body: JSON.stringify({ providerId: input.providerId, model: input.model, genome: input.genome, locks: input.locks, instruction: input.instruction, requestId: crypto.randomUUID() }),
   });
 }
+
+export async function captureReference(url: string) {
+  const result = await request<{ image: string }>('/api/capture', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }),
+  });
+  const bytes = Uint8Array.from(atob(result.image), (character) => character.charCodeAt(0));
+  return new Blob([bytes], { type: 'image/png' });
+}

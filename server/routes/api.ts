@@ -8,6 +8,7 @@ import { BreedingControlsSchema, GenomeSchema, TraitLocksSchema, ProjectSnapshot
 import { analyzeReference, configuredProviders, defaultProviderId, isConfiguredModel, refineGenome } from '../ai/providers.js';
 import { ProviderError, type ProviderId } from '../ai/contracts.js';
 import * as persistence from '../persistence.js';
+import { captureWebsite } from '../capture.js';
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 4 } });
@@ -21,6 +22,7 @@ const RefinementRequestSchema = z.object({
   instruction: z.string().trim().min(5).max(500),
 }).strict();
 
+let activeCaptures = 0;
 const cache = new Map<string, { expiresAt: number; result: unknown }>();
 const requestCounts = new Map<string, { resetAt: number; count: number }>();
 
@@ -28,7 +30,7 @@ const getRequestId = (req: Request, supplied?: string) => supplied && /^[a-zA-Z\
 const respond = (res: Response, requestId: string, data: unknown) => res.json({ ok: true, requestId, data });
 const respondError = (res: Response, requestId: string, code: string, message: string, retryAfterSeconds?: number) => {
   const retryAfter = retryAfterSeconds === undefined ? {} : { retryAfterSeconds };
-  res.status(code === 'NOT_CONFIGURED' ? 503 : code === 'UNAUTHORIZED' ? 502 : code === 'RATE_LIMITED' ? 429 : code === 'UNSUPPORTED_IMAGE' ? 400 : code === 'INVALID_OUTPUT' ? 502 : code === 'TIMEOUT' ? 504 : code === 'CANCELLED' ? 499 : code === 'MODEL_UNAVAILABLE' ? 502 : 502)
+  res.status(code === 'NOT_FOUND' ? 404 : code === 'VALIDATION_ERROR' ? 400 : code === 'NOT_CONFIGURED' ? 503 : code === 'UNAUTHORIZED' ? 502 : code === 'RATE_LIMITED' ? 429 : code === 'UNSUPPORTED_IMAGE' ? 400 : code === 'INVALID_OUTPUT' ? 502 : code === 'TIMEOUT' ? 504 : code === 'CANCELLED' ? 499 : code === 'MODEL_UNAVAILABLE' ? 502 : 502)
     .json({ ok: false, requestId, error: { code, message: message.slice(0, 300), ...retryAfter } });
 };
 
@@ -66,6 +68,23 @@ router.get('/health', (_req, res) => res.json({ ok: true, requestId: randomUUID(
 
 router.get('/ai/providers', (_req, res) => {
   res.json({ ok: true, requestId: randomUUID(), data: { providers: configuredProviders(), defaultProvider: defaultProviderId() ?? null } });
+});
+
+router.post('/capture', async (req, res) => {
+  const requestId = getRequestId(req);
+  const parsed = z.object({ url: z.string().trim().url().max(2048) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ ok: false, requestId, error: { code: 'INVALID_URL', message: 'Enter a valid public website URL, including https://.' } });
+  const retryAfter = allowRequest(req.ip || req.socket.remoteAddress || 'unknown');
+  if (retryAfter) return respondError(res, requestId, 'RATE_LIMITED', 'The hourly capture limit has been reached.', retryAfter);
+  if (activeCaptures >= 2) return res.status(503).json({ ok: false, requestId, error: { code: 'CAPTURE_BUSY', message: 'Capture is busy. Try again in a moment.' } });
+  activeCaptures++;
+  try {
+    const image = await captureWebsite(parsed.data.url);
+    return respond(res, requestId, { image: image.toString('base64') });
+  } catch (error) {
+    console.warn(JSON.stringify({ event: 'capture.failed', requestId, reason: error instanceof Error ? error.message : 'unknown' }));
+    return res.status(400).json({ ok: false, requestId, error: { code: 'CAPTURE_FAILED', message: 'Could not capture this website. Check that the URL is public and try again, or upload a screenshot.' } });
+  } finally { activeCaptures--; }
 });
 
 router.post('/analysis', (req, res, next) => upload.single('image')(req, res, (error) => error ? next(error) : next()), async (req, res) => {
@@ -160,7 +179,7 @@ router.get('/projects/:id', async (req, res) => {
   const { id } = req.params;
   
   try {
-    if (!persistence.isPersistenceAvailable()) {
+    if (!(await persistence.isPersistenceAvailable())) {
       return respondError(res, requestId, 'NOT_CONFIGURED', 'Server-side storage is not available.');
     }
     
@@ -185,7 +204,7 @@ router.post('/projects', async (req, res) => {
   const requestId = getRequestId(req);
   
   try {
-    if (!persistence.isPersistenceAvailable()) {
+    if (!(await persistence.isPersistenceAvailable())) {
       return respondError(res, requestId, 'NOT_CONFIGURED', 'Server-side storage is not available. Projects are stored locally in your browser.');
     }
     
@@ -211,7 +230,7 @@ router.put('/projects/:id', async (req, res) => {
   const { id } = req.params;
   
   try {
-    if (!persistence.isPersistenceAvailable()) {
+    if (!(await persistence.isPersistenceAvailable())) {
       return respondError(res, requestId, 'NOT_CONFIGURED', 'Server-side storage is not available.');
     }
     
@@ -238,7 +257,7 @@ router.delete('/projects/:id', async (req, res) => {
   const { id } = req.params;
   
   try {
-    if (!persistence.isPersistenceAvailable()) {
+    if (!(await persistence.isPersistenceAvailable())) {
       return respondError(res, requestId, 'NOT_CONFIGURED', 'Server-side storage is not available.');
     }
     

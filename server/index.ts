@@ -13,6 +13,7 @@ const clientDir = path.resolve(serverDir, '../client');
 
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
+app.use('/api/projects', express.json({ limit: '26mb' }));
 app.use(express.json({ limit: '48kb' }));
 app.use('/api', api);
 app.use(express.static(clientDir, { index: false, maxAge: process.env.NODE_ENV === 'production' ? '1h' : 0 }));

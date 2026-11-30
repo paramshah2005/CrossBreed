@@ -101,7 +101,7 @@ export async function query<T = any>(text: string, params?: any[]): Promise<{ ro
       rowCount: result.rowCount
     }));
     
-    return result;
+    return { rows: result.rows as T[], rowCount: result.rowCount ?? 0 };
   } catch (error) {
     console.warn(JSON.stringify({
       event: 'database.query.error',

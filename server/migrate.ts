@@ -14,13 +14,10 @@ async function runMigrations() {
   console.info(JSON.stringify({ event: 'migration.start', message: 'Starting database migrations' }));
 
   try {
-    // Read the migration file
-    const migrationPath = path.join(__dirname, 'migrations', '001_initial_schema.sql');
+    const migrationPath = path.join(__dirname, 'migrations', '002_project_snapshots.sql');
     const migrationSql = readFileSync(migrationPath, 'utf-8');
-    
-    // Run the migration
     await query(migrationSql);
-    
+
     console.info(JSON.stringify({ 
       event: 'migration.success', 
       message: 'Database schema created successfully' 

@@ -7,6 +7,7 @@ The local sample workflow works without API credentials. Crossbreed includes a d
 ## Requirements
 
 - Node.js 24 and npm
+- Chromium or Google Chrome for website URL capture. Set `CHROMIUM_PATH` if it is not installed at a standard Linux path.
 - Docker for the container deployment path (optional)
 
 ## Run locally
@@ -37,6 +38,8 @@ Copy `.env.example` to `.env` for local server configuration. Provider credentia
 
 | Variable | Purpose |
 | --- | --- |
+| `CHROMIUM_PATH` | Optional path to Chromium or Chrome for website captures. The Docker image includes Chromium. |
+| `DATABASE_URL` | Optional PostgreSQL connection string. Run `npm run migrate` against the database before use. |
 | `PORT` | HTTP port; defaults to `8787` locally. Hosting platforms can supply their assigned port. |
 | `HOST` | Bind address; defaults to `0.0.0.0` for container hosting. |
 | `AI_DEFAULT_PROVIDER` | Optional `gemini` or `openrouter`; otherwise Crossbreed selects the first configured provider. |
@@ -74,8 +77,9 @@ Other Docker-capable hosts can use the same Dockerfile and health endpoint. Conf
 
 ## What is stored and sent
 
-- Projects, uploaded references, edits, generations, and history are stored in the current browser's IndexedDB. There are no accounts or cross-device sync.
+- Projects, uploaded references, edits, generations, and history are stored in the current browser's IndexedDB. When `DATABASE_URL` is configured and migrated, projects are also stored on the server. There are no accounts; anyone with access to that server can access its stored projects.
 - Sample parents use original, manually authored genomes and fixtures. They are labeled as samples and were not produced by screenshot analysis.
+- Website URLs are fetched by the server to capture the visible desktop viewport. Public HTTP(S) websites are supported; pages requiring login may not render. The captured image is stored with the project and can be reviewed or analyzed like an uploaded screenshot.
 - Screenshot analysis and optional refinement send the selected image or genome to the configured provider. A failed request leaves local data available for manual review and retry.
 - Rate limits and the temporary analysis cache are in process memory. They reset when the server restarts and are not shared across multiple replicas.
 - The renderer only accepts schema-validated genomes and its supported component registry. Screenshot appearance is an approximation; exact fonts, hidden sections, and unshown mobile behavior cannot be inferred reliably.

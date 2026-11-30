@@ -1,4 +1,4 @@
-import { ProjectSnapshot } from '../domain/schema.js';
+import type { ProjectSnapshot } from '../domain/schema.js';
 import * as indexedDb from './db.js';
 
 /**
@@ -13,7 +13,7 @@ let databaseMode: 'postgresql' | 'indexeddb' | 'unknown' = 'unknown';
 async function checkDatabaseAvailability(): Promise<boolean> {
   try {
     const response = await fetch('/api/database/health');
-    if (!response.ok) return false;
+    if (!response.ok) { databaseMode = 'indexeddb'; return false; }
     
     const data = await response.json();
     if (data.ok && data.data.available) {
@@ -51,7 +51,13 @@ export async function listProjects(): Promise<ProjectSnapshot[]> {
       
       const data = await response.json();
       if (data.ok) {
-        return data.data;
+        const localProjects = await indexedDb.listProjects();
+        const merged = new Map<string, ProjectSnapshot>();
+        for (const project of [...data.data as ProjectSnapshot[], ...localProjects]) {
+          const existing = merged.get(project.id);
+          if (!existing || project.updatedAt > existing.updatedAt) merged.set(project.id, project);
+        }
+        return [...merged.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       } else {
         throw new Error(data.error?.message || 'Unknown error');
       }
@@ -76,7 +82,7 @@ export async function getProject(id: string): Promise<ProjectSnapshot | undefine
     try {
       const response = await fetch(`/api/projects/${id}`);
       if (response.status === 404) {
-        return undefined; // Project not found
+        return indexedDb.getProject(id);
       }
       
       if (!response.ok) {
