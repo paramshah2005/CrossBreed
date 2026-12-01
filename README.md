@@ -51,6 +51,7 @@ Copy `.env.example` to `.env` for local server configuration. Provider credentia
 | `AI_MAX_ATTEMPTS` | Bounded adapter attempts; default `2`, maximum `2`. |
 | `AI_ANALYSIS_CACHE_TTL_SECONDS` | In-memory analysis cache lifetime; default `3600`. |
 | `AI_REQUESTS_PER_IP_PER_HOUR` | Per-process request limit per IP; default `10`. |
+| `CAPTURE_NAVIGATION_TIMEOUT_MS` | Website capture page-load deadline in milliseconds; default `30000`, adjustable from `5000` to `60000`. |
 
 Without provider credentials, sample mode and manual screenshot trait review remain available. Model IDs and API quotas depend on the provider account and are not guaranteed by Crossbreed.
 

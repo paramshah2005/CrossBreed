@@ -49,6 +49,7 @@ export async function fetchPublicResource(rawUrl: string): Promise<{ status: num
 export async function captureWebsite(url: string): Promise<Buffer> {
   // Validate before starting Chromium, including DNS resolution.
   const initial = await fetchPublicResource(url);
+  const navigationTimeoutMs = Math.max(5_000, Math.min(60_000, Number(process.env.CAPTURE_NAVIGATION_TIMEOUT_MS) || 30_000));
   const executablePath = process.env.CHROMIUM_PATH || ['/usr/bin/chromium-browser', '/usr/bin/chromium', '/usr/bin/google-chrome'].find(existsSync);
   if (!executablePath) throw new Error('Chromium is not installed.');
   const browser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-background-networking', '--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--host-resolver-rules=MAP * ~NOTFOUND'] });
@@ -67,7 +68,7 @@ export async function captureWebsite(url: string): Promise<Buffer> {
         await route.fulfill({ status: result.status, headers: result.headers, body: result.body });
       } catch { await route.abort(); }
     });
-    const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 15000 });
+    const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: navigationTimeoutMs });
     if (!response || response.status() >= 400) throw new Error('The website could not be opened.');
     await page.waitForTimeout(1200);
     return await page.screenshot({ type: 'png', timeout: 10000 });
